@@ -616,7 +616,21 @@ const App: React.FC = () => {
   };
 
   const handleDeleteUser = (userId: string) => {
-    if (confirm('TEM CERTEZA QUE DESEJA REMOVER ESTE FUNCIONÁRIO?')) {
+    const targetUser = users.find(u => u.id === userId);
+
+    // Regra de segurança pedida: USER não pode excluir ADMIN
+    if (targetUser?.role === 'ADMIN' && currentUser?.role !== 'ADMIN') {
+      alert('ACESSO NEGADO: VOCÊ NÃO TEM PERMISSÃO PARA EXCLUIR UM ADMINISTRADOR!');
+      return;
+    }
+
+    // Impede que o próprio usuário se exclua por acidente (opcional mas recomendado)
+    if (userId === currentUser?.id) {
+      alert('VOCÊ NÃO PODE EXCLUIR SUA PRÓPRIA CONTA!');
+      return;
+    }
+
+    if (confirm(`Deseja realmente remover o funcionário ${targetUser?.name}?`)) {
       setUsers(prev => prev.filter(usr => usr.id !== userId));
       if (syncEnabled) {
         deleteUserFromFirebase(userId).catch(console.error);
