@@ -14,6 +14,13 @@ import {
   onSnapshot,
   Timestamp
 } from "firebase/firestore";
+import { 
+  getAuth, 
+  signInWithEmailAndPassword, 
+  createUserWithEmailAndPassword,
+  signOut,
+  onAuthStateChanged
+} from "firebase/auth";
 import type { Transaction, Product, User } from '../types';
 
 // Configuração do Firebase - Cliente: Ariovaldo
@@ -31,6 +38,9 @@ const app = initializeApp(firebaseConfig);
 
 // Inicializa o Firestore (Banco de Dados)
 export const db = getFirestore(app);
+
+// Inicializa o Authentication
+export const auth = getAuth(app);
 
 // ============================================
 // COLEÇÕES DO FIRESTORE
@@ -127,6 +137,16 @@ export const deleteUser = async (userId: string): Promise<void> => {
     console.log('✅ Usuário removido:', userId);
   } catch (error) {
     console.error('❌ Erro ao remover usuário:', error);
+    throw error;
+  }
+};
+
+export const loginFirebaseUser = async (email: string, password: string): Promise<any> => {
+  try {
+    const userCredential = await signInWithEmailAndPassword(auth, email, password);
+    return userCredential.user;
+  } catch (error) {
+    console.error('❌ Erro no login Firebase:', error);
     throw error;
   }
 };

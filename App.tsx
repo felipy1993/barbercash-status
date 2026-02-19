@@ -20,7 +20,9 @@ import {
   subscribeToCardFees,
   saveAppointment,
   deleteAppointment as deleteAppointmentFromFirebase,
-  subscribeToAppointments
+  subscribeToAppointments,
+  loginFirebaseUser,
+  auth
 } from './services/firebase';
 import { Transaction, TransactionType, CategoryState, INITIAL_CATEGORIES, Product, PaymentMethod, User, UserRole, Appointment } from './types';
 import { TransactionForm, AutocompleteItem } from './components/TransactionForm';
@@ -381,14 +383,61 @@ const App: React.FC = () => {
     setTimeout(() => setToast(null), 2000);
   };
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    const inputUser = loginData.username.trim().toLowerCase();
+    const inputUser = loginData.username.trim();
     const inputPass = loginData.password;
 
     console.log('Tentativa de login:', inputUser, 'Total de usuários carregados:', users.length);
 
-    const foundUser = users.find(u => u.username.toLowerCase() === inputUser);
+    // 1. Tentar Login pelo Firebase Authentication primeiro (se parecer um e-mail)
+    if (inputUser.includes('@')) {
+      try {
+        setIsSyncing(true);
+        const fbUser = await loginFirebaseUser(inputUser, inputPass);
+        
+        // Se logou no Firebase, precisamos achar o perfil dele no Firestore
+        // Buscamos pelo username (e-mail)
+        const foundUser = users.find(u => u.username.toLowerCase() === inputUser.toLowerCase());
+        
+        if (foundUser) {
+          setCurrentUser(foundUser);
+          if (rememberMe) localStorage.setItem(`${STORAGE_PREFIX}session`, JSON.stringify(foundUser));
+          else sessionStorage.setItem(`${STORAGE_PREFIX}session`, JSON.stringify(foundUser));
+          showToast(`BEM-VINDO, ${foundUser.name}!`);
+          setIsSyncing(false);
+          return;
+        } else {
+          // Se não achar o perfil no Firestore, criamos um perfil básico ou usamos os dados do FB
+          const newUserProfile: User = {
+            id: fbUser.uid,
+            name: fbUser.email?.split('@')[0].toUpperCase() || 'USUÁRIO FB',
+            username: fbUser.email || inputUser,
+            password: '---', // Password não fica no Firestore para usuários FB
+            role: 'USER'
+          };
+          setCurrentUser(newUserProfile);
+          if (rememberMe) localStorage.setItem(`${STORAGE_PREFIX}session`, JSON.stringify(newUserProfile));
+          else sessionStorage.setItem(`${STORAGE_PREFIX}session`, JSON.stringify(newUserProfile));
+          showToast(`BEM-VINDO (FIREBASE), ${newUserProfile.name}!`);
+          setIsSyncing(false);
+          return;
+        }
+      } catch (error: any) {
+        console.warn('Falha no login Firebase Auth, tentando local...', error.message);
+        // Se a senha estiver errada no Firebase, não tentamos local para evitar confusão
+        if (error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential') {
+            alert('SENHA INCORRETA (FIREBASE)!');
+            setIsSyncing(false);
+            return;
+        }
+      } finally {
+        setIsSyncing(false);
+      }
+    }
+
+    // 2. Fallback: Tentar Login Local (como estava antes)
+    const foundUser = users.find(u => u.username.toLowerCase() === inputUser.toLowerCase());
     
     if (!foundUser) {
       alert(`USUÁRIO "${inputUser.toUpperCase()}" NÃO ENCONTRADO!\n\nUsuários disponíveis: ${users.map(u => u.username).join(', ')}`);
@@ -406,7 +455,12 @@ const App: React.FC = () => {
     showToast(`BEM-VINDO, ${foundUser.name}!`);
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try {
+      await auth.signOut();
+    } catch (e) {
+      console.error('Erro ao deslogar do Firebase:', e);
+    }
     setCurrentUser(null);
     localStorage.removeItem(`${STORAGE_PREFIX}session`);
     sessionStorage.removeItem(`${STORAGE_PREFIX}session`);
