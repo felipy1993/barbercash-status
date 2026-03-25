@@ -52,7 +52,8 @@ const COLLECTIONS = {
   SERVICE_CONFIG: 'service_config',
   CARD_FEES: 'card_fees',
   SYSTEM_CONFIG: 'system_config',
-  APPOINTMENTS: 'appointments'
+  APPOINTMENTS: 'appointments',
+  COMBOS: 'combos'
 };
 
 // ============================================
@@ -89,6 +90,58 @@ export const subscribeToAppointments = (callback: (appointments: any[]) => void)
     callback(apps);
   }, (error) => {
     console.error("❌ Erro no listener de agendamentos:", error);
+  });
+};
+
+// ============================================
+// COMBOS
+// ============================================
+
+export const saveCombo = async (combo: any): Promise<void> => {
+  try {
+    await setDoc(doc(db, COLLECTIONS.COMBOS, combo.id), combo);
+    console.log('✅ Combo salvo:', combo.clientName);
+  } catch (error) {
+    console.error('❌ Erro ao salvar combo:', error);
+    throw error;
+  }
+};
+
+export const deleteCombo = async (id: string): Promise<void> => {
+  try {
+    await deleteDoc(doc(db, COLLECTIONS.COMBOS, id));
+    console.log('✅ Combo removido:', id);
+  } catch (error) {
+    console.error('❌ Erro ao remover combo:', error);
+    throw error;
+  }
+};
+
+export const getAllCombos = async (): Promise<any[]> => {
+  try {
+    const querySnapshot = await getDocs(collection(db, COLLECTIONS.COMBOS));
+    const combos: any[] = [];
+    querySnapshot.forEach((doc) => {
+      combos.push(doc.data());
+    });
+    console.log(`✅ ${combos.length} combos carregados`);
+    return combos;
+  } catch (error) {
+    console.error('❌ Erro ao carregar combos:', error);
+    return [];
+  }
+};
+
+export const subscribeToCombos = (callback: (combos: any[]) => void) => {
+  return onSnapshot(collection(db, COLLECTIONS.COMBOS), (snapshot) => {
+    const items: any[] = [];
+    snapshot.forEach((doc) => {
+      items.push(doc.data());
+    });
+    console.log(`🔄 Real-time: ${items.length} combos recebidos`);
+    callback(items);
+  }, (error) => {
+    console.error("❌ Erro no listener de combos:", error);
   });
 };
 
@@ -326,6 +379,13 @@ export const syncAllDataToFirebase = async (data: {
     await saveServiceConfig(data.serviceConfig);
     await saveCardFees(data.cardFees);
     
+    // Salvar combos se existirem no objeto data
+    if ((data as any).combos) {
+      for (const combo of (data as any).combos) {
+        await saveCombo(combo);
+      }
+    }
+    
     console.log('✅ Sincronização completa concluída!');
   } catch (error) {
     console.error('❌ Erro na sincronização:', error);
@@ -339,21 +399,23 @@ export const loadAllDataFromFirebase = async (): Promise<{
   products: Product[];
   serviceConfig: Record<string, { price: number }> | null;
   cardFees: { debit: number; credit: number } | null;
+  combos: any[];
 }> => {
   try {
     console.log('📥 Carregando dados do Firebase...');
     
-    const [users, transactions, products, serviceConfig, cardFees] = await Promise.all([
+    const [users, transactions, products, serviceConfig, cardFees, combos] = await Promise.all([
       getAllUsers(),
       getAllTransactions(),
       getAllProducts(),
       getServiceConfig(),
-      getCardFees()
+      getCardFees(),
+      getAllCombos()
     ]);
     
     console.log('✅ Todos os dados carregados do Firebase!');
     
-    return { users, transactions, products, serviceConfig, cardFees };
+    return { users, transactions, products, serviceConfig, cardFees, combos };
   } catch (error) {
     console.error('❌ Erro ao carregar dados:', error);
     throw error;

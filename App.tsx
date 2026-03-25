@@ -21,12 +21,16 @@ import {
   saveAppointment,
   deleteAppointment as deleteAppointmentFromFirebase,
   subscribeToAppointments,
+  saveCombo,
+  deleteCombo as deleteComboFromFirebase,
+  subscribeToCombos,
   loginFirebaseUser,
   auth
 } from './services/firebase';
-import { Transaction, TransactionType, CategoryState, INITIAL_CATEGORIES, Product, PaymentMethod, User, UserRole, Appointment } from './types';
+import { Transaction, TransactionType, CategoryState, INITIAL_CATEGORIES, Product, PaymentMethod, User, UserRole, Appointment, Combo } from './types';
 import { TransactionForm, AutocompleteItem } from './components/TransactionForm';
 import { AgendaTab } from './components/AgendaTab';
+import { ComboManagement } from './components/ComboManagement';
 import { AppointmentNotification } from './components/AppointmentNotification';
 import { 
   Plus, 
@@ -156,6 +160,11 @@ const App: React.FC = () => {
     return saved ? JSON.parse(saved) : [];
   });
 
+  const [combos, setCombos] = useState<Combo[]>(() => {
+    const saved = localStorage.getItem(`${STORAGE_PREFIX}combos`);
+    return saved ? JSON.parse(saved) : [];
+  });
+
   const [categories] = useState<CategoryState>(INITIAL_CATEGORIES);
 
   const [serviceConfig, setServiceConfig] = useState<Record<string, { price: number }>>(() => {
@@ -208,7 +217,7 @@ const App: React.FC = () => {
   const [historyEndDate, setHistoryEndDate] = useState<string>(getTodayStr());
 
   // UI States
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'history' | 'inventory' | 'reports' | 'agenda'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'history' | 'inventory' | 'reports' | 'agenda' | 'combos'>('dashboard');
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
@@ -308,6 +317,10 @@ const App: React.FC = () => {
       setAppointments(data);
     });
 
+    const unsubscribeCombos = subscribeToCombos((data) => {
+      setCombos(data);
+    });
+
     return () => {
       console.log('🔌 Desconectando ouvintes...');
       unsubscribeUsers();
@@ -316,6 +329,7 @@ const App: React.FC = () => {
       unsubscribeService();
       unsubscribeFees();
       unsubscribeAppointments();
+      unsubscribeCombos();
     };
   }, [syncEnabled]);
 
@@ -377,6 +391,10 @@ const App: React.FC = () => {
   useEffect(() => {
     localStorage.setItem(`${STORAGE_PREFIX}sync_enabled`, JSON.stringify(syncEnabled));
   }, [syncEnabled]);
+
+  useEffect(() => {
+    localStorage.setItem(`${STORAGE_PREFIX}combos`, JSON.stringify(combos));
+  }, [combos]);
 
   const showToast = (message: string) => {
     setToast(message);
@@ -554,6 +572,7 @@ const App: React.FC = () => {
       if (cloudData.products.length > 0) setProducts(cloudData.products);
       if (cloudData.serviceConfig) setServiceConfig(cloudData.serviceConfig);
       if (cloudData.cardFees) setCardFees(cloudData.cardFees);
+      if (cloudData.combos && cloudData.combos.length > 0) setCombos(cloudData.combos);
       
       setLastSyncTime(new Date());
       showToast('DADOS SINCRONIZADOS!');
@@ -768,6 +787,65 @@ const App: React.FC = () => {
     });
     
     showToast('SERVIÇO CONCLUÍDO E LANÇADO NO CAIXA!');
+  };
+
+  // --- COMBO HANDLERS ---
+  const handleSaveCombo = (combo: Combo) => {
+    if (syncEnabled) {
+      saveCombo(combo).catch(console.error);
+    }
+    setCombos(prev => {
+      const exists = prev.find(c => c.id === combo.id);
+      if (exists) return prev.map(c => c.id === combo.id ? combo : c);
+      return [...prev, combo];
+    });
+    
+    // Lançar no financeiro a venda do combo
+    handleSaveTransaction({
+      description: `VENDA DE COMBO: ${combo.comboName} (${combo.clientName})`,
+      amount: combo.price,
+      type: 'INCOME',
+      category: 'COMBO',
+      paymentMethod: 'PIX',
+      date: combo.purchaseDate
+    });
+    
+    showToast('COMBO CADASTRADO E LANÇADO NO CAIXA!');
+  };
+
+  const handleDeleteCombo = (id: string) => {
+    if (syncEnabled) {
+      deleteComboFromFirebase(id).catch(console.error);
+    }
+    setCombos(prev => prev.filter(c => c.id !== id));
+    showToast('COMBO EXCLUÍDO!');
+  };
+
+  const handleUseSession = (combo: Combo) => {
+    if (combo.status === 'FINALIZADO') return;
+
+    const newUsedSessions = combo.usedSessions + 1;
+    const isFinished = newUsedSessions >= combo.totalSessions;
+
+    const updatedCombo: Combo = {
+      ...combo,
+      usedSessions: newUsedSessions,
+      status: isFinished ? 'FINALIZADO' : 'ATIVO',
+      history: [
+        ...combo.history,
+        { 
+          date: getTodayStr(), 
+          description: `Sessão ${newUsedSessions} de ${combo.totalSessions} utilizada.` 
+        }
+      ]
+    };
+
+    if (syncEnabled) {
+      saveCombo(updatedCombo).catch(console.error);
+    }
+
+    setCombos(prev => prev.map(c => c.id === combo.id ? updatedCombo : c));
+    showToast(isFinished ? 'COMBO FINALIZADO COM SUCESSO!' : 'SESSÃO REGISTRADA!');
   };
 
   // --- ANALYTICS CALCULATIONS ---
@@ -1417,6 +1495,16 @@ const App: React.FC = () => {
             </button>
           </div>
         )}
+        {activeTab === 'combos' && (
+          <div className="animate-in slide-in-from-right duration-300">
+            <ComboManagement 
+              combos={combos}
+              onSaveCombo={handleSaveCombo}
+              onDeleteCombo={handleDeleteCombo}
+              onUseSession={handleUseSession}
+            />
+          </div>
+        )}
       </main>
 
       <nav className="fixed bottom-0 left-0 right-0 bg-slate-950/80 backdrop-blur-2xl border-t border-white/5 pb-10 pt-4 z-50 flex justify-around items-center px-6 h-28 max-w-lg mx-auto rounded-t-[40px] shadow-[0_-10px_30px_rgba(0,0,0,0.5)]">
@@ -1424,6 +1512,7 @@ const App: React.FC = () => {
           { id: 'dashboard', label: 'INÍCIO', icon: Wallet },
           { id: 'agenda', label: 'AGENDA', icon: Calendar },
           { id: 'history', label: 'CAIXA', icon: History },
+          { id: 'combos', label: 'COMBOS', icon: Scissors },
           { id: 'reports', label: 'DADOS', icon: BarChart3 },
           { id: 'inventory', label: 'ESTOQUE', icon: Package }
         ].map(item => (

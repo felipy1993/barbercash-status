@@ -49,6 +49,25 @@ export interface CategoryState {
   EXPENSE: string[];
 }
 
+export interface ComboUsage {
+  date: string; // YYYY-MM-DD
+  description: string;
+}
+
+export type ComboStatus = 'ATIVO' | 'FINALIZADO';
+
+export interface Combo {
+  id: string;
+  clientName: string;
+  comboName: string;
+  totalSessions: number;
+  usedSessions: number;
+  price: number;
+  purchaseDate: string; // YYYY-MM-DD
+  status: ComboStatus;
+  history: ComboUsage[];
+}
+
 export const INITIAL_CATEGORIES: CategoryState = {
   INCOME: ['CORTE DE CABELO', 'BARBA', 'COMBO', 'PRODUTOS', 'OUTROS'],
   EXPENSE: ['ALUGUEL', 'ENERGIA/ÁGUA', 'MATERIAIS', 'MARKETING', 'LIMPEZA', 'OUTROS']
